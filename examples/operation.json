@@ -1,0 +1,8 @@
+{
+  "command": "approve_alias",
+  "payload": {
+    "term": "diagonal",
+    "alias": "角线折样"
+  },
+  "expected_generation": 1
+}
