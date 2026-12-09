@@ -1,8 +1,16 @@
 from app.errors import Conflict, Missing
-from app.inventory import change_number, rows_at_head, snapshot_digest
-from app.jsoncodec import dump, integer, load
+from app.inventory import (
+    _stream_digest,
+    change_number,
+    head_digest_stream,
+    rows_at_head,
+    snapshot_digest,
+)
+from app.jsoncodec import integer, load
 from app.policies import get
 from app.postings import build
+
+CHUNK = 2000
 
 
 def active(db):
@@ -43,18 +51,58 @@ def checked_snapshot(db, release):
     return rows
 
 
+def _head_cursor(db):
+    return db.execute(
+        "SELECT id, sequence, body FROM documents WHERE withdrawn=0 ORDER BY id"
+    )
+
+
+def _rollback_cursor(db, target):
+    # 回滚：以目标版的编号集合为模板，取工作区当前值（新值、权限或撤版仍然优先）。
+    return db.execute(
+        "SELECT t.document_id, d.sequence, d.body FROM release_documents AS t "
+        "JOIN documents AS d ON d.id=t.document_id AND d.withdrawn=0 "
+        "WHERE t.generation=? ORDER BY t.document_id",
+        (target,),
+    )
+
+
+def _stream_signature(cursor):
+    def rows():
+        while True:
+            batch = cursor.fetchmany(CHUNK)
+            if not batch:
+                return
+            for row in batch:
+                yield row[0], row[1], load(row[2])
+
+    return _stream_digest(rows())
+
+
+def _materialize_stream(db, generation, cursor):
+    """把游标里的 (id, sequence, body) 分块落进新版快照，全程只持有一个分块。"""
+    while True:
+        batch = cursor.fetchmany(CHUNK)
+        if not batch:
+            return
+        db.executemany(
+            "INSERT INTO release_documents VALUES (?,?,?,?)",
+            [(generation, row[0], row[1], row[2]) for row in batch],
+        )
+
+
 def publish(db, revision, expected, actor, reason="publish", target=None):
     previous = require_generation(db, expected)
     get(db, revision)
-    if target is None:
-        records = rows_at_head(db)
-    else:
-        template = checked_snapshot(db, get_release(db, target))
-        current_by_id = {key: (seq, body) for key, seq, body in rows_at_head(db)}
-        # A new value, ACL or withdrawal supersedes the historical value even during rollback.
-        records = [(key, *current_by_id[key]) for key, _, _ in template if key in current_by_id]
-    signature = snapshot_digest(records)
     high_water = change_number(db)
+    parent = previous["generation"] if previous else None
+    if target is None:
+        signature = head_digest_stream(db)
+    else:
+        get_release(db, target)
+        signature = _stream_signature(_rollback_cursor(db, target))
+    # 仅常规发布且快照、词表、水位线三者完全一致时才复用旧版；回滚等显式
+    # 换版动作即使内容相同也要另开一代，保证每代都有自己的榜。
     if previous and reason == "publish" and all(
         previous[key] == value for key, value in
         (("checksum", signature), ("revision", revision), ("high_water", high_water))
@@ -62,11 +110,13 @@ def publish(db, revision, expected, actor, reason="publish", target=None):
         return previous
     generation = db.execute(
         "INSERT INTO releases(revision,parent,high_water,checksum,reason,actor) VALUES (?,?,?,?,?,?)",
-        (revision, previous["generation"] if previous else None, high_water, signature, reason, actor)
+        (revision, parent, high_water, signature, reason, actor)
     ).lastrowid
-    db.executemany("INSERT INTO release_documents VALUES (?,?,?,?)",
-                   [(generation, key, sequence, dump(body)) for key, sequence, body in records])
-    build(db, generation, previous["generation"] if previous else None, records)
+    if target is None:
+        _materialize_stream(db, generation, _head_cursor(db))
+    else:
+        _materialize_stream(db, generation, _rollback_cursor(db, target))
+    build(db, generation, parent)
     db.execute("INSERT INTO live VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation",
                (generation,))
     return get_release(db, generation)

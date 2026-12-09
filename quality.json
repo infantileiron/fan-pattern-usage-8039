@@ -128,7 +128,16 @@
       ],
       "tests": [
         "tests/test_usage.py::UsageTests.test_seed_board_matches_the_published_snapshot",
-        "tests/test_usage.py::UsageTests.test_full_rebuild_reproduces_the_board"
+        "tests/test_usage.py::UsageTests.test_full_rebuild_reproduces_the_board",
+        "tests/test_usage_deltas.py::UsageDeltaTests.test_delta_board_matches_full_recount_even_with_batches_of_one",
+        "tests/test_usage_deltas.py::UsageDeltaTests.test_retrying_the_same_batch_does_not_accumulate_twice",
+        "tests/test_usage_deltas.py::UsageDeltaTests.test_partial_board_keeps_the_complete_parent_visible",
+        "tests/test_usage_deltas.py::UsageDeltaTests.test_removed_motif_is_retired_when_sample_returns_to_original",
+        "tests/test_usage_deltas.py::UsageDeltaTests.test_withdrawn_document_removes_its_contribution",
+        "tests/test_usage_deltas.py::UsageDeltaTests.test_resuming_with_a_skipping_cursor_is_rejected",
+        "tests/test_usage_crash.py::CrashRecoveryTests.test_kill_during_build_keeps_old_board_and_resume_converges",
+        "tests/test_schema_migration.py::SchemaMigrationTests.test_v2_database_migrates_and_keeps_its_complete_board",
+        "tests/test_streaming_digest.py::StreamingDigestTests.test_head_stream_matches_materialized_digest"
       ]
     }
   ],
@@ -168,6 +177,18 @@
     {
       "risk": "游标翻页期间的新变化打乱当前批次复核",
       "test": "tests/test_deltas.py::DeltaTests.test_page_bounds_do_not_move_with_new_writes"
+    },
+    {
+      "risk": "增量补榜只做加法导致去掉的纹样不下榜、重试重复累加",
+      "test": "tests/test_usage_deltas.py::UsageDeltaTests.test_retrying_the_same_batch_does_not_accumulate_twice"
+    },
+    {
+      "risk": "分批补榜中途把半成品榜暴露给师傅",
+      "test": "tests/test_usage_deltas.py::UsageDeltaTests.test_partial_board_keeps_the_complete_parent_visible"
+    },
+    {
+      "risk": "夜里换版进程被杀后旧榜损坏或续跑结果翻倍",
+      "test": "tests/test_usage_crash.py::CrashRecoveryTests.test_kill_during_build_keeps_old_board_and_resume_converges"
     }
   ]
 }

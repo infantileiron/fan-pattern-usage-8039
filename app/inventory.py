@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import hashlib
 import re
 
 from app.errors import BusinessError
@@ -71,3 +72,38 @@ def change_number(db):
 
 def snapshot_digest(records):
     return digest([[key, sequence, body] for key, sequence, body in records])
+
+
+def _stream_digest(rows):
+    """对 (id, sequence, body-json) 行流做与 snapshot_digest 完全一致的摘要。
+
+    分块喂给哈希器，调用方用游标分批取数，避免把整版快照装进内存。
+    序列化方式刻意与 digest([[key, sequence, body], ...]) 保持逐字节一致。
+    """
+    hasher = hashlib.sha256()
+    hasher.update(b"[")
+    first = True
+    for key, sequence, body in rows:
+        if not first:
+            hasher.update(b",")
+        first = False
+        hasher.update(b"[" + dump(key).encode("utf-8"))
+        hasher.update(b"," + str(sequence).encode("ascii"))
+        hasher.update(b"," + dump(body).encode("utf-8") + b"]")
+    hasher.update(b"]")
+    return hasher.hexdigest()
+
+
+def head_digest_stream(db, chunk=2000):
+    """工作区当前头版（未撤版样稿）的流式摘要，等价于 snapshot_digest(rows_at_head(db))。"""
+    cursor = db.execute("SELECT id, sequence, body FROM documents WHERE withdrawn=0 ORDER BY id")
+
+    def rows():
+        while True:
+            batch = cursor.fetchmany(chunk)
+            if not batch:
+                return
+            for row in batch:
+                yield row["id"], row["sequence"], load(row["body"])
+
+    return _stream_digest(rows())

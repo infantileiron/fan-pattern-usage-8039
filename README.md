@@ -16,6 +16,7 @@ python3 -m app --actor demo-viewer --role viewer search examples/query.json
 python3 -m app --actor demo-viewer --role viewer search examples/dirty-query.json
 python3 -m app operate examples/operation.json --key sample-operation
 python3 -m unittest
+python3 -I benchmarks/usage_scale.py --docs 200000
 ```
 
 正常样例首条结果为 `FS-100`。异常样例结果为空或需澄清。

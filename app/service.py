@@ -82,7 +82,7 @@ class CatalogService:
         with self.store.transaction() as db:
             return usage.board(db, generation)
 
-    def build_usage(self, actor, generation, batch=500, after="", full=False):
+    def build_usage(self, actor, generation, batch=300, after="", full=False):
         actor.require("publish")
         with self.store.transaction(write=True) as db:
             output = usage.build(db, generation, batch=batch, after=after, full=full)

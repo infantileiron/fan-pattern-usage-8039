@@ -3,6 +3,8 @@ from itertools import chain
 import re
 import unicodedata
 
+from app.jsoncodec import load
+
 TERM = re.compile(r"[^\W_]+", re.UNICODE)
 
 
@@ -35,7 +37,12 @@ def document_terms(record):
     return Counter(token for token in tokens if token.strip())
 
 
-def build(db, generation, previous, rows):
+def build(db, generation, previous):
+    """为新版重建倒排。
+
+    与父版完全一致（编号、序号、正文都相同）的样稿直接复用旧倒排行，
+    其余样稿从新版快照分块读取、分块写入，整个过程不把全表装进内存。
+    """
     if previous is not None:
         db.execute(
             "INSERT INTO postings(generation,term,document_id,frequency) "
@@ -45,17 +52,29 @@ def build(db, generation, previous, rows):
             "AND old.sequence=new.sequence AND old.body=new.body WHERE p.generation=?",
             (generation, generation, previous),
         )
-        reused = {row[0] for row in db.execute(
-            "SELECT new.document_id FROM release_documents AS new "
-            "JOIN release_documents AS old USING(document_id,sequence,body) "
-            "WHERE new.generation=? AND old.generation=?", (generation, previous))}
+        changed = db.execute(
+            "SELECT new.document_id, new.body FROM release_documents AS new "
+            "WHERE new.generation=? AND NOT EXISTS ("
+            "  SELECT 1 FROM release_documents AS old WHERE old.generation=? "
+            "  AND old.document_id=new.document_id AND old.sequence=new.sequence "
+            "  AND old.body=new.body) ORDER BY new.document_id",
+            (generation, previous),
+        )
     else:
-        reused = set()
-    db.executemany(
-        "INSERT INTO postings VALUES (?,?,?,?)",
-        ((generation, term, doc, count) for doc, _, record in rows if doc not in reused
-         for term, count in document_terms(record).items()),
-    )
+        changed = db.execute(
+            "SELECT document_id, body FROM release_documents WHERE generation=? ORDER BY document_id",
+            (generation,),
+        )
+    while True:
+        rows = changed.fetchmany(1000)
+        if not rows:
+            break
+        db.executemany(
+            "INSERT INTO postings VALUES (?,?,?,?)",
+            ((generation, term, row["document_id"], count)
+             for row in rows
+             for term, count in document_terms(load(row["body"])).items()),
+        )
 
 
 def lookup(db, generation, query):

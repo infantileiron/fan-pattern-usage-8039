@@ -41,7 +41,7 @@ def parser():
     usage.add_argument("--limit", type=int, default=500)
     build = commands.add_parser("usage-build", help="Build or resume the motif usage board")
     build.add_argument("generation", type=int)
-    build.add_argument("--batch", type=int, default=500)
+    build.add_argument("--batch", type=int, default=300)
     build.add_argument("--after", default="")
     build.add_argument("--full", action="store_true")
     serve = commands.add_parser("serve", help="Start the standard-library HTTP service")

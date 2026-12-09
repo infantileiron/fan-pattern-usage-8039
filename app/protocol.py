@@ -68,7 +68,7 @@ def dispatch_post(service, actor, path, payload, key):
     if path == "/v1/feedback":
         return service.add_feedback(actor, payload)
     if path == "/v1/usage-build":
-        return service.build_usage(actor, payload.get("generation"), payload.get("batch", 500),
+        return service.build_usage(actor, payload.get("generation"), payload.get("batch", 300),
                                    payload.get("after", ""), payload.get("full", False))
     commands = {"ingest", "stage", "publish", "rollback", "operate"}
     prefix = "/v1/"

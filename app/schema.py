@@ -1,4 +1,4 @@
-VERSION = 2
+VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS usage_builds (
     generation INTEGER PRIMARY KEY REFERENCES releases(generation),
     parent INTEGER,
     status TEXT NOT NULL CHECK(status IN ('partial','complete')),
+    cursor TEXT NOT NULL DEFAULT '',
     processed INTEGER NOT NULL DEFAULT 0,
     updated TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -100,4 +101,16 @@ CREATE INDEX IF NOT EXISTS changes_by_document ON changes(document_id, change_no
 CREATE INDEX IF NOT EXISTS impression_actor ON impressions(actor, generation);
 CREATE INDEX IF NOT EXISTS journal_generation ON journal(generation, event DESC);
 CREATE INDEX IF NOT EXISTS usage_current_motif ON usage_current(motif);
+CREATE INDEX IF NOT EXISTS release_documents_by_generation
+    ON release_documents(generation, document_id);
 """
+
+# 增量补榜把续跑游标持久化到 usage_builds，停版重试只处理游标之后的样稿。
+MIGRATIONS = {
+    3: [
+        "ALTER TABLE usage_builds ADD COLUMN cursor TEXT NOT NULL DEFAULT ''",
+        "UPDATE usage_builds SET cursor='~' WHERE status='complete'",
+        "CREATE INDEX IF NOT EXISTS release_documents_by_generation "
+        "ON release_documents(generation, document_id)",
+    ],
+}
